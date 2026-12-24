@@ -42,6 +42,20 @@ def build():
         sys.exit(1)
 
 
+def find_sdl3_dylib() -> str:
+    # Homebrew's SDL2 (sdl2-compat) is a shim that dlopen()s libSDL3.dylib at
+    # runtime. It has no LC_LOAD_DYLIB for SDL3, so PyInstaller's dependency
+    # walk never copies it and the bundled mednafen dies looking for it.
+    # Bundle SDL3 explicitly, under the name sdl2-compat searches for.
+    for name in ("libSDL3.dylib", "libSDL3.0.dylib"):
+        candidate = os.path.join(homebrew_prefix, "opt", "sdl3", "lib", name)
+        if os.path.exists(candidate):  # follows the libSDL3.dylib -> libSDL3.0.dylib symlink
+            return candidate
+    print("could not find libSDL3.dylib under "
+          f"{homebrew_prefix}/opt/sdl3/lib (is sdl3 installed?)")
+    sys.exit(1)
+
+
 def bundle(include_mednafen: bool = False):
     mednaffe: str = "./src/mednaffe"
     assert os.path.isfile(mednaffe), "mednaffe binary is not present"
@@ -63,6 +77,9 @@ def bundle(include_mednafen: bool = False):
             "Mednaffe+Mednafen",
             "--add-binary",
             f"{mednafen}{os.pathsep}.",
+            # sdl2-compat dlopen()s this at runtime; PyInstaller can't see it
+            "--add-binary",
+            f"{find_sdl3_dylib()}{os.pathsep}.",
         ]
     else:
         pyi_args += [

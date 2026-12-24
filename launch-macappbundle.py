@@ -23,6 +23,13 @@ def main():
     if frozen:
         env["DYLD_INSERT_LIBRARIES"] = os.pathsep.join(glob(f"{here}/*.dylib"))
         env["DYLD_BIND_AT_LAUNCH"] = "1"
+        # sdl2-compat (bundled mednafen's SDL2) dlopen()s libSDL3.dylib by
+        # name; make sure it can find the copy shipped in the bundle.
+        env["DYLD_LIBRARY_PATH"] = (
+            here + os.pathsep + env["DYLD_LIBRARY_PATH"]
+            if env.get("DYLD_LIBRARY_PATH")
+            else here
+        )
         if os.path.isfile(f"{here}/mednafen"):
             print("mednafen included in bundle, using bundled version", flush=True)
             env["PATH"] = here + os.pathsep + env["PATH"]
