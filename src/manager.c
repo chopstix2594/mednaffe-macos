@@ -24,6 +24,7 @@
 
 #include "manager.h"
 #include "setup.h"
+#include "widgets/dialogs.h"
 
 
 typedef struct _ManagerWindowClass ManagerWindowClass;
@@ -166,6 +167,7 @@ manager_window_show_confirmation (gpointer* self)
   GtkWidget* dialog = gtk_message_dialog_new (gtk_window_get_transient_for((GtkWindow*) self),
                                               GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO,
                                               "Are you sure?");
+  macos_native_titlebar ((GtkWindow*) dialog);
 
   gint result = gtk_dialog_run ((GtkDialog*) dialog);
 

@@ -23,6 +23,7 @@
 
 
 #include "about.h"
+#include "widgets/dialogs.h"
 
 
 typedef struct _AboutWindowClass AboutWindowClass;
@@ -51,6 +52,7 @@ about_window_new (GtkWindow* parent)
 {
   AboutWindow* self = (AboutWindow*) g_object_new (about_window_get_type (),  NULL);
 
+  macos_native_titlebar ((GtkWindow*) self);
   gtk_window_set_transient_for ((GtkWindow*) self, parent);
   gtk_window_set_destroy_with_parent ((GtkWindow*) self, TRUE);
   gtk_window_set_modal ((GtkWindow*) self, TRUE);

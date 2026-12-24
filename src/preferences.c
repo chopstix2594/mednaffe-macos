@@ -24,6 +24,7 @@
 
 #include <gtk/gtk.h>
 #include "widgets/marshallers.h"
+#include "widgets/dialogs.h"
 #include "preferences.h"
 
 
@@ -242,6 +243,7 @@ preferences_window_new (GtkWindow* parent)
 
   PreferencesWindow *self = (PreferencesWindow*) g_object_new (preferences_window_get_type (), NULL);
 
+  macos_native_titlebar ((GtkWindow*) self);
   gtk_window_set_transient_for ((GtkWindow*) self, parent);
 
   med_widget_set_value ((MedWidget*) self->action_launch, "do nothing");

@@ -62,6 +62,10 @@ struct _MainWindowPrivate {
   MedListJoy* listjoy;
   GtkCheckMenuItem* custom_menu;
   GtkEntry* custom_entry;
+  GtkWidget* menu_bar;
+  GMenu* recent_menu;
+  GSimpleAction* action_show_screenshots;
+  GSimpleAction* action_additional_commands;
   GtkButton* launch_button;
   GtkLabel* status_num;
   GtkLabel* status_name;
@@ -299,6 +303,11 @@ main_window_build_command (MainWindow* self, const gchar* game_path)
 }
 
 
+#ifdef __APPLE__
+static void
+main_window_rebuild_recent_menu (MainWindow* self);
+#endif
+
 static void
 main_window_paned_list_launched (PanedList* _sender,
                                  const gchar* selection,
@@ -337,6 +346,10 @@ main_window_paned_list_launched (PanedList* _sender,
       g_free (elem->data);
       priv->recent_files = g_slist_remove (priv->recent_files, elem->data);
     }
+
+#ifdef __APPLE__
+    main_window_rebuild_recent_menu (mw);
+#endif
 
 #ifdef G_OS_WIN32
     gchar* selection2 = g_strconcat("\"", selection, "\"", NULL);
@@ -389,6 +402,7 @@ main_window_exe_dialog (MainWindow* self,
   g_return_val_if_fail (msg != NULL, 0);
 
   GtkWidget* dialog = gtk_message_dialog_new ((GtkWindow*) self, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_NONE, "%s", msg);
+  macos_native_titlebar ((GtkWindow*) dialog);
   gtk_dialog_add_buttons ((GtkDialog*) dialog, "Yes", 1, "No", 0, NULL);
 
   gint result = gtk_dialog_run ((GtkDialog*) dialog);
@@ -414,6 +428,7 @@ main_window_show_error (MainWindow* self,
   MainWindowPrivate* priv = main_window_get_instance_private (self);
 
   dialog = gtk_message_dialog_new ((GtkWindow*) self, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_OK, "%s", msg);
+  macos_native_titlebar ((GtkWindow*) dialog);
 
   logbook_write_log (priv->logbook, LOGBOOK_LOG_TAB_FRONTEND, msg);
 
@@ -681,18 +696,30 @@ main_window_menu_hide_screens (GtkCheckMenuItem *checkmenuitem, gpointer self)
 
 
 static void
+main_window_do_show_bios (MainWindow* mw)
+{
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  BiosWindow* bios_window = bios_window_new ((GtkWindow*) mw, priv->med_process->table);
+  gtk_widget_show ((GtkWidget*) bios_window);
+}
+
+static void
 main_window_menu_show_bios (GtkMenuItem* sender,
                             gpointer self)
 {
   g_return_if_fail (self != NULL);
 
-  MainWindow* mw = self;
-  MainWindowPrivate* priv = main_window_get_instance_private (mw);
-
-  BiosWindow* bios_window = bios_window_new ((GtkWindow*) self, priv->med_process->table);
-  gtk_widget_show ((GtkWidget*) bios_window);
+  main_window_do_show_bios (self);
 }
 
+
+static void
+main_window_do_show_about (MainWindow* mw)
+{
+  AboutWindow* about_window = about_window_new ((GtkWindow*) mw);
+  gtk_widget_show ((GtkWidget*) about_window);
+}
 
 static void
 main_window_menu_show_about (GtkMenuItem* sender,
@@ -700,10 +727,14 @@ main_window_menu_show_about (GtkMenuItem* sender,
 {
   g_return_if_fail (self != NULL);
 
-  AboutWindow* about_window = about_window_new ((GtkWindow*) self);
-  gtk_widget_show ((GtkWidget*) about_window);
+  main_window_do_show_about (self);
 }
 
+static void
+main_window_do_quit (MainWindow* mw)
+{
+  gtk_window_close ((GtkWindow*) mw);
+}
 
 static void
 main_window_menu_quit (GtkMenuItem* sender,
@@ -711,9 +742,7 @@ main_window_menu_quit (GtkMenuItem* sender,
 {
   g_return_if_fail (self != NULL);
 
-  MainWindow* mw = self;
-
-  gtk_window_close ((GtkWindow*) mw);
+  main_window_do_quit (self);
 }
 
 
@@ -855,14 +884,21 @@ main_window_quit (GtkWidget* sender,
 
 
 static void
+main_window_do_show_manager (MainWindow* mw)
+{
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  ManagerWindow* manager = manager_window_new ((GtkWindow*) mw, priv->pathbox->combo);
+  gtk_widget_show ((GtkWidget*) manager);
+}
+
+static void
 main_window_menu_show_manager (GtkMenuItem* sender,
                                gpointer self)
 {
-  MainWindow* mw = self;
-  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+  g_return_if_fail (self != NULL);
 
-  ManagerWindow* manager = manager_window_new ((GtkWindow*) self, priv->pathbox->combo);
-  gtk_widget_show ((GtkWidget*) manager);
+  main_window_do_show_manager (self);
 }
 
 
@@ -937,13 +973,8 @@ main_window_menu_activate_recent (GtkMenuItem* sender,
 
 
 static void
-main_window_menu_open_rom (GtkMenuItem* sender,
-                           gpointer self)
+main_window_do_open_rom (MainWindow* mw)
 {
-  g_return_if_fail (self != NULL);
-
-  MainWindow* mw = self;
-
   gchar* filename = select_path ((GtkWidget*) mw, FALSE);
 
   if (filename)
@@ -953,6 +984,23 @@ main_window_menu_open_rom (GtkMenuItem* sender,
   }
 }
 
+static void
+main_window_menu_open_rom (GtkMenuItem* sender,
+                           gpointer self)
+{
+  g_return_if_fail (self != NULL);
+
+  main_window_do_open_rom (self);
+}
+
+
+static void
+main_window_do_show_preferences (MainWindow* mw)
+{
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  gtk_window_present ((GtkWindow*) priv->preferences);
+}
 
 static void
 main_window_menu_show_preferences (GtkMenuItem* sender,
@@ -960,11 +1008,311 @@ main_window_menu_show_preferences (GtkMenuItem* sender,
 {
   g_return_if_fail (self != NULL);
 
-  MainWindow* mw = self;
+  main_window_do_show_preferences (self);
+}
+
+
+#ifdef __APPLE__
+/*
+ * macOS native menu bar.
+ *
+ * On macOS the menus live in the system menu bar at the top of the
+ * screen, not inside the window. GTK3 provides that through a
+ * GMenuModel installed with gtk_application_set_menubar() (plus a
+ * dedicated app menu via gtk_application_set_app_menu()), driven by
+ * GSimpleActions on the window ("win.*") and the application
+ * ("app.*") — the prefixes the Quartz menubar looks up. The
+ * GtkMenuBar from
+ * MainWindow.ui is hidden on this platform; its template handlers
+ * above are kept for Linux/Windows only.
+ */
+
+static void
+main_window_rebuild_recent_menu (MainWindow* self)
+{
+  MainWindowPrivate* priv = main_window_get_instance_private (self);
+
+  if (priv->recent_menu == NULL)
+    return;
+
+  g_menu_remove_all (priv->recent_menu);
+
+  /* GMenuModel has no separator items: a separator is inserted
+   * between two non-empty sections, so split the list and the
+   * Clear History entry into separate sections. */
+  if (priv->recent_files != NULL)
+  {
+    GMenu* entries = g_menu_new ();
+    GSList* it = NULL;
+    for (it = priv->recent_files; it != NULL; it = it->next)
+    {
+      GMenuItem* item = g_menu_item_new ((const gchar*) it->data, NULL);
+      g_menu_item_set_action_and_target (item, "win.recent-launch", "s", (const gchar*) it->data);
+      g_menu_append_item (entries, item);
+      g_object_unref (item);
+    }
+    g_menu_append_section (priv->recent_menu, NULL, G_MENU_MODEL (entries));
+    g_object_unref (entries);
+
+    GMenu* clear = g_menu_new ();
+    g_menu_append (clear, "Clear History", "win.recent-clear");
+    g_menu_append_section (priv->recent_menu, NULL, G_MENU_MODEL (clear));
+    g_object_unref (clear);
+  }
+}
+
+static void
+main_window_mac_action_open (GSimpleAction* action,
+                             GVariant* parameter,
+                             gpointer user_data)
+{
+  main_window_do_open_rom (user_data);
+}
+
+static void
+main_window_mac_action_manager (GSimpleAction* action,
+                                GVariant* parameter,
+                                gpointer user_data)
+{
+  main_window_do_show_manager (user_data);
+}
+
+static void
+main_window_mac_action_preferences (GSimpleAction* action,
+                                    GVariant* parameter,
+                                    gpointer user_data)
+{
+  main_window_do_show_preferences (user_data);
+}
+
+static void
+main_window_mac_action_bios (GSimpleAction* action,
+                             GVariant* parameter,
+                             gpointer user_data)
+{
+  main_window_do_show_bios (user_data);
+}
+
+static void
+main_window_mac_action_about (GSimpleAction* action,
+                              GVariant* parameter,
+                              gpointer user_data)
+{
+  main_window_do_show_about (user_data);
+}
+
+static void
+main_window_mac_action_quit (GSimpleAction* action,
+                             GVariant* parameter,
+                             gpointer user_data)
+{
+  main_window_do_quit (user_data);
+}
+
+static void
+main_window_mac_action_recent_launch (GSimpleAction* action,
+                                      GVariant* parameter,
+                                      gpointer user_data)
+{
+  if (parameter == NULL)
+    return;
+
+  const gchar* filename = g_variant_get_string (parameter, NULL);
+  main_window_paned_list_launched (NULL, filename, user_data);
+}
+
+static void
+main_window_mac_action_recent_clear (GSimpleAction* action,
+                                     GVariant* parameter,
+                                     gpointer user_data)
+{
+  MainWindow* mw = user_data;
   MainWindowPrivate* priv = main_window_get_instance_private (mw);
 
-  gtk_window_present ((GtkWindow*) priv->preferences);
+  g_slist_free_full (priv->recent_files, g_free);
+  priv->recent_files = NULL;
+
+  main_window_rebuild_recent_menu (mw);
 }
+
+static void
+main_window_mac_action_show_screenshots_change_state (GSimpleAction* action,
+                                                      GVariant* value,
+                                                      gpointer user_data)
+{
+  MainWindow* mw = user_data;
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  g_simple_action_set_state (action, value);
+  paned_list_show_screens (priv->panedlist, g_variant_get_boolean (value));
+}
+
+static void
+main_window_mac_action_additional_commands_change_state (GSimpleAction* action,
+                                                         GVariant* value,
+                                                         gpointer user_data)
+{
+  MainWindow* mw = user_data;
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  g_simple_action_set_state (action, value);
+  gtk_widget_set_visible ((GtkWidget*) priv->custom_entry, g_variant_get_boolean (value));
+}
+
+/* Adds a non-stateful action and drops our reference: the action
+ * map takes its own. Window actions are looked up by the Quartz
+ * menubar as "win.<name>" via the active window's GActionMap;
+ * application-wide actions as "app.<name>" via GtkApplication's. */
+static void
+main_window_mac_add_win_action (MainWindow* self,
+                                const gchar* name,
+                                const GVariantType* param_type,
+                                GCallback callback)
+{
+  GSimpleAction* action = g_simple_action_new (name, param_type);
+  g_signal_connect (action, "activate", callback, self);
+  g_action_map_add_action (G_ACTION_MAP (self), G_ACTION (action));
+  g_object_unref (action);
+}
+
+static void
+main_window_mac_add_app_action (GtkApplication* app,
+                                const gchar* name,
+                                GCallback callback,
+                                gpointer user_data)
+{
+  GSimpleAction* action = g_simple_action_new (name, NULL);
+  g_signal_connect (action, "activate", callback, user_data);
+  g_action_map_add_action (G_ACTION_MAP (app), G_ACTION (action));
+  g_object_unref (action);
+}
+
+/* Appends a section to a menu and drops our reference. A separator
+ * is displayed between two non-empty sections, so this is how the
+ * groups in the in-window GtkMenuBar are reproduced here. */
+static void
+main_window_mac_append_section (GMenu* menu,
+                                GMenu* section)
+{
+  g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+  g_object_unref (section);
+}
+
+static GMenu*
+main_window_mac_new_section (const gchar* label,
+                             const gchar* detailed_action)
+{
+  GMenu* section = g_menu_new ();
+  g_menu_append (section, label, detailed_action);
+  return section;
+}
+
+static void
+main_window_install_mac_menu (MainWindow* self)
+{
+  MainWindowPrivate* priv = main_window_get_instance_private (self);
+  GtkApplication* app = gtk_window_get_application ((GtkWindow*) self);
+
+  main_window_mac_add_win_action (self, "open", NULL,
+                                  G_CALLBACK (main_window_mac_action_open));
+  main_window_mac_add_win_action (self, "recent-launch", G_VARIANT_TYPE_STRING,
+                                  G_CALLBACK (main_window_mac_action_recent_launch));
+  main_window_mac_add_win_action (self, "recent-clear", NULL,
+                                  G_CALLBACK (main_window_mac_action_recent_clear));
+  main_window_mac_add_win_action (self, "manage-folders", NULL,
+                                  G_CALLBACK (main_window_mac_action_manager));
+  main_window_mac_add_win_action (self, "bios-check", NULL,
+                                  G_CALLBACK (main_window_mac_action_bios));
+  main_window_mac_add_app_action (app, "preferences",
+                                  G_CALLBACK (main_window_mac_action_preferences), self);
+  main_window_mac_add_app_action (app, "about",
+                                  G_CALLBACK (main_window_mac_action_about), self);
+  main_window_mac_add_app_action (app, "quit",
+                                  G_CALLBACK (main_window_mac_action_quit), self);
+
+  /* Stateful toggles: keep our own reference in priv so the initial
+   * state can be synced from the saved settings (see
+   * main_window_load_settings); released in main_window_finalize. */
+  priv->action_show_screenshots = g_simple_action_new_stateful (
+      "show-screenshots", NULL, g_variant_new_boolean (TRUE));
+  g_signal_connect (priv->action_show_screenshots, "change-state",
+                    G_CALLBACK (main_window_mac_action_show_screenshots_change_state), self);
+  g_action_map_add_action (G_ACTION_MAP (self), G_ACTION (priv->action_show_screenshots));
+
+  priv->action_additional_commands = g_simple_action_new_stateful (
+      "additional-commands", NULL, g_variant_new_boolean (FALSE));
+  g_signal_connect (priv->action_additional_commands, "change-state",
+                    G_CALLBACK (main_window_mac_action_additional_commands_change_state), self);
+  g_action_map_add_action (G_ACTION_MAP (self), G_ACTION (priv->action_additional_commands));
+
+  /* NOTE: GTK's Quartz backend maps the Command key to Meta, not
+   * Super, so <Super> renders as a bare letter and never fires; and
+   * <Meta><Alt> does not dispatch (the Option-modified key event
+   * never matches the plain keyval). Use plain <Meta> throughout. */
+  gtk_application_set_accels_for_action (app, "win.open", (const gchar*[]) { "<Meta>o", NULL });
+  gtk_application_set_accels_for_action (app, "app.quit", (const gchar*[]) { "<Meta>q", NULL });
+  gtk_application_set_accels_for_action (app, "win.manage-folders", (const gchar*[]) { "<Meta>f", NULL });
+  gtk_application_set_accels_for_action (app, "app.preferences", (const gchar*[]) { "<Meta>comma", NULL });
+  gtk_application_set_accels_for_action (app, "win.show-screenshots", (const gchar*[]) { "<Meta>s", NULL });
+  gtk_application_set_accels_for_action (app, "win.additional-commands", (const gchar*[]) { "<Meta>a", NULL });
+
+  /* Application menu (first item in the macOS menu bar, named after
+   * the application by the system). */
+  GMenu* app_menu = g_menu_new ();
+  main_window_mac_append_section (app_menu,
+                                  main_window_mac_new_section ("About Mednaffe", "app.about"));
+  main_window_mac_append_section (app_menu,
+                                  main_window_mac_new_section ("Preferences", "app.preferences"));
+  main_window_mac_append_section (app_menu,
+                                  main_window_mac_new_section ("Quit Mednaffe", "app.quit"));
+  gtk_application_set_app_menu (app, G_MENU_MODEL (app_menu));
+  g_object_unref (app_menu);
+
+  GMenu* menubar = g_menu_new ();
+
+  GMenu* file = g_menu_new ();
+  {
+    GMenu* section = g_menu_new ();
+    g_menu_append (section, "Open", "win.open");
+    priv->recent_menu = g_menu_new ();
+    GMenuItem* recent = g_menu_item_new_submenu ("Open Recent", G_MENU_MODEL (priv->recent_menu));
+    g_menu_append_item (section, recent);
+    g_object_unref (recent);
+    main_window_mac_append_section (file, section);
+  }
+  main_window_mac_append_section (file,
+                                  main_window_mac_new_section ("Quit", "app.quit"));
+  g_menu_append_submenu (menubar, "File", G_MENU_MODEL (file));
+  g_object_unref (file);
+
+  GMenu* edit = g_menu_new ();
+  main_window_mac_append_section (edit,
+                                  main_window_mac_new_section ("Manage Folders", "win.manage-folders"));
+  main_window_mac_append_section (edit,
+                                  main_window_mac_new_section ("Preferences", "app.preferences"));
+  g_menu_append_submenu (menubar, "Edit", G_MENU_MODEL (edit));
+  g_object_unref (edit);
+
+  GMenu* view = g_menu_new ();
+  main_window_mac_append_section (view,
+                                  main_window_mac_new_section ("Show Screenshots", "win.show-screenshots"));
+  main_window_mac_append_section (view,
+                                  main_window_mac_new_section ("Apply Additional Commands", "win.additional-commands"));
+  g_menu_append_submenu (menubar, "View", G_MENU_MODEL (view));
+  g_object_unref (view);
+
+  GMenu* help = g_menu_new ();
+  main_window_mac_append_section (help,
+                                  main_window_mac_new_section ("Bios Check", "win.bios-check"));
+  main_window_mac_append_section (help,
+                                  main_window_mac_new_section ("About", "app.about"));
+  g_menu_append_submenu (menubar, "Help", G_MENU_MODEL (help));
+  g_object_unref (help);
+
+  gtk_application_set_menubar (app, G_MENU_MODEL (menubar));
+  g_object_unref (menubar);
+}
+#endif
 
 
 static void
@@ -1051,6 +1399,14 @@ main_window_load_settings (MainWindow* self)
   }
 
   gtk_check_menu_item_set_active (priv->custom_menu, g_key_file_get_boolean (key, "GUI", "AdditionalCommandActivated", NULL));
+#ifdef __APPLE__
+  /* Keep the native "Apply Additional Commands" toggle in step with
+     the restored setting; set_state does not emit change-state, so
+     the entry visibility set by the check item above is not undone. */
+  if (priv->action_additional_commands != NULL)
+    g_simple_action_set_state (priv->action_additional_commands,
+                               g_variant_new_boolean (gtk_check_menu_item_get_active (priv->custom_menu)));
+#endif
   gchar* cc = g_key_file_get_string (key, "GUI", "AdditionalCommand", NULL);
 
   if (cc)
@@ -1094,6 +1450,10 @@ main_window_load_settings (MainWindow* self)
     else
       break;
   }
+
+#ifdef __APPLE__
+  main_window_rebuild_recent_menu (self);
+#endif
 
   priv->navup = g_key_file_get_string (key, "GUI", "MoveUp", NULL);
   priv->navdown = g_key_file_get_string (key, "GUI", "MoveDown", NULL);
@@ -1305,6 +1665,14 @@ main_window_finalize (GObject* obj)
     g_object_unref (priv->sysui);
   if (priv->globui)
     g_object_unref (priv->globui);
+#ifdef __APPLE__
+  if (priv->recent_menu)
+    g_object_unref (priv->recent_menu);
+  if (priv->action_show_screenshots)
+    g_object_unref (priv->action_show_screenshots);
+  if (priv->action_additional_commands)
+    g_object_unref (priv->action_additional_commands);
+#endif
 
   G_OBJECT_CLASS (main_window_parent_class)->finalize (obj);
 }
@@ -1356,6 +1724,14 @@ main_window_new (GtkApplication* app)
   gtk_tree_model_filter_refilter (priv->systems_filter);
   g_signal_connect_object (priv->preferences, "on-show-systems", (GCallback) main_window_preferences_show_systems, self, 0);
 
+#ifdef __APPLE__
+  /* The menus belong in the macOS system menu bar at the top of the
+     screen, not in the window: hide the in-window GtkMenuBar and
+     install the native GMenuModel instead. */
+  gtk_widget_hide (priv->menu_bar);
+  main_window_install_mac_menu (self);
+#endif
+
   return self;
 }
 
@@ -1367,6 +1743,9 @@ main_window_init (MainWindow* self)
 
   priv->globui = NULL;
   priv->sysui = NULL;
+  priv->recent_menu = NULL;
+  priv->action_show_screenshots = NULL;
+  priv->action_additional_commands = NULL;
   priv->sensitive = TRUE;
   priv->show_tooltips = TRUE;
   priv->treeisfocus = FALSE;
@@ -1438,6 +1817,11 @@ main_window_class_init (MainWindowClass* klass)
                                              "custom_menu",
                                              FALSE,
                                              MainWindow_private_offset + G_STRUCT_OFFSET (MainWindowPrivate, custom_menu));
+
+  gtk_widget_class_bind_template_child_full (GTK_WIDGET_CLASS (klass),
+                                             "menu_bar",
+                                             FALSE,
+                                             MainWindow_private_offset + G_STRUCT_OFFSET (MainWindowPrivate, menu_bar));
 
 
   gtk_widget_class_bind_template_callback_full (GTK_WIDGET_CLASS (klass),

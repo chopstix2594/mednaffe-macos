@@ -24,6 +24,7 @@
 
 #include "bios.h"
 #include "widgets/bios_helper.h"
+#include "widgets/dialogs.h"
 
 
 typedef struct _BiosWindowClass BiosWindowClass;
@@ -145,6 +146,7 @@ bios_window_new (GtkWindow* parent,
 
   BiosWindow* self = (BiosWindow*) g_object_new (bios_window_get_type (), NULL);
 
+  macos_native_titlebar ((GtkWindow*) self);
   gtk_window_set_transient_for ((GtkWindow*) self, parent);
 
   bios_window_update (self, table);

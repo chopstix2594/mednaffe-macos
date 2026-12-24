@@ -32,6 +32,19 @@
 */
 
 
+void
+macos_native_titlebar (GtkWindow* window)
+{
+#ifdef __APPLE__
+  gtk_window_set_titlebar (window, NULL);
+
+  GdkScreen* screen = gtk_widget_get_screen ((GtkWidget*) window);
+  if (screen != NULL)
+    gtk_widget_set_visual ((GtkWidget*) window,
+                           gdk_screen_get_system_visual (screen));
+#endif
+}
+
 gchar*
 select_path (GtkWidget* parent,
              gboolean is_folder)
@@ -93,6 +106,7 @@ select_path (GtkWidget* parent,
                                         "_Cancel",
                                         GTK_RESPONSE_CANCEL,
                                         NULL);
+  macos_native_titlebar ((GtkWindow*) dialog);
 
   if (gtk_dialog_run ((GtkDialog*) dialog) == ((gint) GTK_RESPONSE_ACCEPT))
     filename = gtk_file_chooser_get_filename ((GtkFileChooser*) dialog);

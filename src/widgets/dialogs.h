@@ -31,6 +31,16 @@ G_BEGIN_DECLS
 
 gchar* select_path (GtkWidget* parent, gboolean is_folder);
 
+/* On macOS, give a GtkDialog a native title bar instead of the
+ * client-side header bar GTK puts on dialogs. The header bar forces
+ * an RGBA visual, which makes the Quartz backend create a
+ * non-opaque NSWindow and leaves the native title-bar surface
+ * transparent (traffic lights and title float over the window
+ * behind). Dropping the titlebar child and forcing the system
+ * visual before the window is realized restores an opaque title
+ * bar. No-op on other platforms. */
+void macos_native_titlebar (GtkWindow* window);
+
 G_END_DECLS
 
 #endif

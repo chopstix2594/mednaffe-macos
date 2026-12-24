@@ -162,6 +162,7 @@ setup_window_new (GtkWindow* parent,
   SetupWindow * self = (SetupWindow*) g_object_new (setup_window_get_type (), NULL);
   SetupWindowPrivate* priv = setup_window_get_instance_private (self);
 
+  macos_native_titlebar ((GtkWindow*) self);
   gtk_window_set_transient_for ((GtkWindow*) self, parent);
 
   priv->model = model;
