@@ -56,7 +56,7 @@ def find_sdl3_dylib() -> str:
     sys.exit(1)
 
 
-def bundle(include_mednafen: bool = False):
+def bundle(include_mednafen: bool = False, cert: str | None = None):
     mednaffe: str = "./src/mednaffe"
     assert os.path.isfile(mednaffe), "mednaffe binary is not present"
     pyi_args: list[str] = [
@@ -69,8 +69,12 @@ def bundle(include_mednafen: bool = False):
         f"{mednaffe}{os.pathsep}.",
         "--noconfirm",
     ]
+    if cert:
+        print("[deploy-macappbundle] signing with", cert)
+        pyi_args += [ "--codesign-identity" , cert ]
     if include_mednafen:
         assert mednafen_or_none is not None, "mednafen binary is not present"
+        print("[deploy-macappbundle] including mednafen:", mednafen_or_none)
         mednafen: str = mednafen_or_none
         pyi_args += [
             "--name",
@@ -146,13 +150,18 @@ def main():
         action="store_true",
         help="create package archive",
     )
+    parser.add_argument(
+        "--cert",
+        type=str,
+        help="Apple Developer signing certificate",
+    )
     in_args: argparse.Namespace = parser.parse_args()
 
     if in_args.build:
         configure()
         build()
 
-    bundle(in_args.include_mednafen)
+    bundle(in_args.include_mednafen, cert=in_args.cert)
 
     if in_args.compress:
         compress(in_args.include_mednafen)
