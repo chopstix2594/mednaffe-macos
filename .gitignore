@@ -12,3 +12,6 @@ venv*/
 build/
 dist/
 *.spec
+.clangd
+.clangd/
+.zed/

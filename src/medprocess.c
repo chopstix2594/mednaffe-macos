@@ -41,6 +41,7 @@ struct _MedProcessClass {
 
 struct _MedProcessPrivate {
   GString* buffer;
+  guint io_watch_id;
 };
 
 
@@ -167,24 +168,52 @@ med_process_process_line (MedProcess* self,
                           GIOCondition condition,
                           const gchar* stream_name)
 {
-  if (condition != G_IO_IN)
+  if ((condition & (G_IO_HUP | G_IO_ERR)) != 0)
     return FALSE;
 
   MedProcessPrivate* priv = med_process_get_instance_private (self);
 
-  gchar c[1] = {0};
-  gsize pos;
+  gchar buf[4096];
+  gsize pos = 0;
+  GError* error = NULL;
 
-  g_io_channel_read_chars (channel, c, 1, &pos, NULL);
-  g_string_append_c (priv->buffer, c[0]);
+  GIOStatus status = g_io_channel_read_chars (channel, buf, sizeof (buf), &pos, &error);
 
-  if (c[0] == '\n')
+  if (error != NULL)
+    g_error_free (error);
+
+  /* EOF is reported as plain G_IO_IN with pos == 0, never as G_IO_HUP,
+     so checking the condition alone is not enough: returning TRUE here
+     re-arms the watch and the main loop spins on the dead pipe forever,
+     starving every other source (including the child watch). */
+  if (status == G_IO_STATUS_EOF || status == G_IO_STATUS_ERROR)
+    return FALSE;
+
+  if (status == G_IO_STATUS_AGAIN || pos == 0)
+    return TRUE;
+
+  g_string_append_len (priv->buffer, buf, pos);
+
+  /* Emit each complete line, keep a trailing partial line buffered. */
+  gsize start = 0;
+  while (start < priv->buffer->len)
   {
-    if (g_utf8_validate (priv->buffer->str, -1, NULL))
-      g_signal_emit (self, med_process_signals[MED_PROCESS_EXEC_OUTPUT_SIGNAL], 0, priv->buffer->str, stream_name);
+    const gchar* nl = memchr (priv->buffer->str + start, '\n', priv->buffer->len - start);
 
-    g_string_erase (priv->buffer, 0, -1);
+    if (nl == NULL)
+      break;
+
+    gsize line_len = (nl - (priv->buffer->str + start)) + 1;
+
+    if (g_utf8_validate (priv->buffer->str + start, line_len, NULL))
+      g_signal_emit (self, med_process_signals[MED_PROCESS_EXEC_OUTPUT_SIGNAL], 0,
+                     priv->buffer->str + start, stream_name);
+
+    start += line_len;
   }
+
+  if (start > 0)
+    g_string_erase (priv->buffer, 0, start);
 
   return TRUE;
 }
@@ -197,7 +226,15 @@ io_func (GIOChannel* channel,
 {
   g_return_val_if_fail (channel != NULL, FALSE);
 
-  return med_process_process_line ((MedProcess*)self, channel, condition, "stdout");
+  MedProcess* mp = (MedProcess*) self;
+  MedProcessPrivate* priv = med_process_get_instance_private (mp);
+
+  gboolean keep = med_process_process_line (mp, channel, condition, "stdout");
+
+  if (!keep)
+    priv->io_watch_id = 0; /* returning FALSE makes GLib remove the source */
+
+  return keep;
 }
 
 #endif
@@ -209,6 +246,14 @@ child_watch_func (GPid pid,
 {
   MedProcess* mp = self;
   MedProcessPrivate* priv = med_process_get_instance_private (mp);
+
+  /* The emulator is gone; stop draining its stdout pipe even if a
+     grandchild is still holding the write end open. */
+  if (priv->io_watch_id != 0)
+  {
+    g_source_remove (priv->io_watch_id);
+    priv->io_watch_id = 0;
+  }
 
   g_spawn_close_pid (pid);
   g_string_erase (priv->buffer, 0, -1);
@@ -248,8 +293,17 @@ med_process_exec_emu (MedProcess* self,
   GPid child_pid;
   gint standard_output;
   GIOChannel* output;
+  GError* error = NULL;
 
-  g_spawn_async_with_pipes (NULL,
+  /* Drop any watch left over from a previous run. */
+  MedProcessPrivate* priv = med_process_get_instance_private (self);
+  if (priv->io_watch_id != 0)
+  {
+    g_source_remove (priv->io_watch_id);
+    priv->io_watch_id = 0;
+  }
+
+  if (!g_spawn_async_with_pipes (NULL,
                             command,
                             NULL,
                             G_SPAWN_DO_NOT_REAP_CHILD,
@@ -259,15 +313,28 @@ med_process_exec_emu (MedProcess* self,
                             NULL,
                             &standard_output,
                             NULL,
-                            NULL);
+                            &error))
+  {
+    /* No child watch will ever fire for a child that never started;
+       report the failure so the UI is re-enabled instead of wedged. */
+    g_warning ("med_process_exec_emu: failed to launch emulator: %s",
+               error != NULL ? error->message : "unknown error");
+    g_clear_error (&error);
+    g_signal_emit (self, med_process_signals[MED_PROCESS_EXEC_EMU_ENDED_SIGNAL], 0, 1);
+    return;
+  }
 
   output = g_io_channel_unix_new (standard_output);
 
   g_io_channel_set_encoding(output, NULL, NULL);
   g_io_channel_set_flags (output, G_IO_FLAG_NONBLOCK, NULL);
 
-  g_io_add_watch (output, G_IO_IN | G_IO_HUP, io_func, self);
-  g_child_watch_add_full (G_PRIORITY_DEFAULT_IDLE, child_pid, child_watch_func, self, NULL);
+  priv->io_watch_id = g_io_add_watch (output, G_IO_IN | G_IO_HUP, io_func, self);
+  /* G_PRIORITY_DEFAULT, not _IDLE: the stdout watch above stays ready
+     while the emulator runs (and spun forever at EOF before the EOF
+     check), so an IDLE child watch could be starved indefinitely and
+     the UI would stay insensitive after the emulator quit. */
+  g_child_watch_add_full (G_PRIORITY_DEFAULT, child_pid, child_watch_func, self, NULL);
 
   g_io_channel_unref (output);
 
@@ -362,6 +429,9 @@ med_process_finalize (GObject* obj)
   MedProcess * self = G_TYPE_CHECK_INSTANCE_CAST (obj, med_process_get_type(), MedProcess);
   MedProcessPrivate* priv = med_process_get_instance_private (self);
 
+  if (priv->io_watch_id != 0)
+    g_source_remove (priv->io_watch_id);
+
   g_free (self->MedVersion);
   g_free (self->MedExePath);
   g_free (self->MedConfPath);
@@ -386,6 +456,7 @@ med_process_init (MedProcess* self)
 
   self->table = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
   priv->buffer = g_string_sized_new (512);
+  priv->io_watch_id = 0;
 }
 
 
