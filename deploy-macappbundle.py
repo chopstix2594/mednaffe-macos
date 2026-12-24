@@ -13,7 +13,7 @@ if sys.platform != "darwin":
     print("Deploying the macOS App is only possible on macOS; exiting...")
     sys.exit(1)
 
-macos_patch_ver: int = 2
+macos_patch_ver: int = 3
 macos_patch: str = f"macos{macos_patch_ver}"
 
 homebrew_prefix_or_none: str | None = os.environ.get("HOMEBREW_PREFIX")
