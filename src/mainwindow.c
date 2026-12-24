@@ -80,6 +80,7 @@ struct _MainWindowPrivate {
   gboolean show_tooltips;
   gboolean sensitive;
   gboolean treeisfocus;
+  gboolean quitting;
 
   const gchar* navup;
   const gchar* navdown;
@@ -731,9 +732,32 @@ main_window_menu_show_about (GtkMenuItem* sender,
 }
 
 static void
+main_window_save_settings (MainWindow* self);
+
+static void
 main_window_do_quit (MainWindow* mw)
 {
+#ifdef __APPLE__
+  /* macOS convention: closing the window (traffic-light or delete-event)
+   * only hides it and the app stays alive in the background. Quit is
+   * reserved for the explicit quit action (Cmd-Q / app menu), which
+   * must not be intercepted by the hide-on-close path — even when the
+   * window is already hidden, where gtk_window_close() may not emit
+   * delete-event. So save here and terminate the application
+   * directly, instead of going through gtk_window_close(). */
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  priv->quitting = TRUE;
+  main_window_save_settings (mw);
+
+  GtkApplication* app = gtk_window_get_application ((GtkWindow*) mw);
+  if (app != NULL)
+    g_application_quit (G_APPLICATION (app));
+  else
+    gtk_window_close ((GtkWindow*) mw);
+#else
   gtk_window_close ((GtkWindow*) mw);
+#endif
 }
 
 static void
@@ -877,6 +901,33 @@ main_window_quit (GtkWidget* sender,
   g_return_val_if_fail (self != NULL, FALSE);
 
   MainWindow* mw = self;
+
+#ifdef __APPLE__
+  /* macOS convention: closing the main window leaves the program
+   * running in the background. GTK 3.24's Quartz backend has no
+   * reopen handling, so a Dock click on a running app with a
+   * hidden window only activates it and never re-presents the
+   * window; mednaffe.c observes
+   * NSApplicationDidBecomeActiveNotification to re-present it.
+   * Returning TRUE vetoes the destruction, so the window and its
+   * state survive. An explicit quit (main_window_do_quit) sets
+   * quitting and terminates the application directly, so it is
+   * not trapped here. */
+  MainWindowPrivate* priv = main_window_get_instance_private (mw);
+
+  if (!priv->quitting)
+  {
+    main_window_save_settings (mw);
+
+    /* Hide only the window (the gtkinternal.hide app action does not
+       exist on this GTK build, verified at runtime); re-presentation
+       on Dock activation is handled by the
+       NSApplicationDidBecomeActiveNotification observer in
+       mednaffe.c. */
+    gtk_widget_hide ((GtkWidget*) mw);
+    return TRUE;
+  }
+#endif
 
   main_window_save_settings (mw);
   return FALSE;
@@ -1747,6 +1798,7 @@ main_window_init (MainWindow* self)
   priv->action_show_screenshots = NULL;
   priv->action_additional_commands = NULL;
   priv->sensitive = TRUE;
+  priv->quitting = FALSE;
   priv->show_tooltips = TRUE;
   priv->treeisfocus = FALSE;
   priv->recent_files = NULL;
