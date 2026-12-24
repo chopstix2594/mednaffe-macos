@@ -117,13 +117,13 @@ mednaffe_app_register_activation_observer (void)
 static BOOL
 mednaffe_app_should_handle_reopen (id delegate,
                                    SEL _cmd,
-                                   BOOL has_visible_windows,
-                                   BOOL reopen_default)
+                                   id sender,
+                                   BOOL has_visible_windows)
 {
   (void) delegate;
   (void) _cmd;
+  (void) sender;
   (void) has_visible_windows;
-  (void) reopen_default;
 
   mednaffe_app_present_main_window ();
   return YES;
@@ -145,7 +145,7 @@ mednaffe_app_install_reopen_delegate (void)
 
   class_addMethod (object_getClass (delegate),
                    sel_registerName ("applicationShouldHandleReopen:hasVisibleWindows:"),
-                   (IMP) mednaffe_app_should_handle_reopen, "B@:BB");
+                   (IMP) mednaffe_app_should_handle_reopen, "B@:@B");
 }
 /* Cmd-Q never reaches GTK's accelerator dispatch: AppKit intercepts
  * it and calls the delegate's applicationShouldTerminate:, which

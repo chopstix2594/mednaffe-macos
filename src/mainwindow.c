@@ -45,6 +45,13 @@
   #include "win32util.h"
 #endif
 
+#ifdef __APPLE__
+  #include <objc/runtime.h>
+  #include <objc/message.h>
+  /* NSApp is a plain pointer global in the Cocoa framework. */
+  extern id NSApp;
+#endif
+
 
 typedef struct _MainWindowClass MainWindowClass;
 typedef struct _MainWindowPrivate MainWindowPrivate;
@@ -904,27 +911,28 @@ main_window_quit (GtkWidget* sender,
 
 #ifdef __APPLE__
   /* macOS convention: closing the main window leaves the program
-   * running in the background. GTK 3.24's Quartz backend has no
-   * reopen handling, so a Dock click on a running app with a
-   * hidden window only activates it and never re-presents the
-   * window; mednaffe.c observes
-   * NSApplicationDidBecomeActiveNotification to re-present it.
-   * Returning TRUE vetoes the destruction, so the window and its
-   * state survive. An explicit quit (main_window_do_quit) sets
-   * quitting and terminates the application directly, so it is
-   * not trapped here. */
+   * running in the background. Hiding just the window does not get
+   * it back: GTK 3.24's Quartz backend has no reopen handling, and
+   * a Dock click on a running app with a hidden window only
+   * activates it (no GApplication::activate, no
+   * NSApplicationDidBecomeActiveNotification when it is already
+   * frontmost), so the window stays hidden forever. Hiding the
+   * application instead (the same thing Cmd-H does) makes the Dock
+   * restore it natively: clicking the Dock icon unhides the app,
+   * window and all. The window is not destroyed, so its state
+   * survives. An explicit quit (main_window_do_quit) sets quitting
+   * and terminates the application directly, so it is not trapped
+   * here. GTK's gtkinternal.hide action is not visible through
+   * GActionGroup on this build, so call [NSApp hide:] directly. */
   MainWindowPrivate* priv = main_window_get_instance_private (mw);
 
   if (!priv->quitting)
   {
     main_window_save_settings (mw);
 
-    /* Hide only the window (the gtkinternal.hide app action does not
-       exist on this GTK build, verified at runtime); re-presentation
-       on Dock activation is handled by the
-       NSApplicationDidBecomeActiveNotification observer in
-       mednaffe.c. */
-    gtk_widget_hide ((GtkWidget*) mw);
+    ((void (*)(id, SEL, id)) objc_msgSend) (NSApp,
+                                            sel_registerName ("hide:"),
+                                            NSApp);
     return TRUE;
   }
 #endif
